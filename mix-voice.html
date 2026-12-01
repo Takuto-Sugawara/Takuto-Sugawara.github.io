@@ -51,6 +51,11 @@ th{font-weight:700;color:var(--mute);font-size:14px}
 details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
 summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
 details p,details li{font-size:15px}
+.set{display:grid;gap:4px;margin-top:6px}
+.set label{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;column-gap:10px;font-size:15px}
+.set output{font-variant-numeric:tabular-nums;color:var(--mute);white-space:nowrap}
+.set input{grid-column:1/-1;width:100%;height:36px;accent-color:var(--mix);margin:0 0 8px}
+.set small{grid-column:1/-1;color:var(--mute);font-size:13px;margin-top:-8px;margin-bottom:8px}
 @media(max-width:600px){table{font-size:13px}th,td{padding:7px 3px}}
 @media(prefers-reduced-motion:reduce){#needle{transition:none}}
 </style>
@@ -66,7 +71,7 @@ details p,details li{font-size:15px}
 </div>
 
 <div class="read"><div id="verdict">—</div><div id="sub">声を出すと判定します</div></div>
-<div class="meter"><i style="left:33.3%"></i><i style="left:66.6%"></i><div id="needle"></div></div>
+<div class="meter"><i id="tk1" style="left:33%"></i><i id="tk2" style="left:67%"></i><div id="needle"></div></div>
 <div class="zones"><span>地声寄り</span><span>ミックス域</span><span>裏声寄り</span></div>
 <div class="fig"><canvas id="tl"></canvas></div>
 <div id="msg"></div>
@@ -85,10 +90,21 @@ details p,details li{font-size:15px}
 <input type="file" id="calFile" accept="audio/*,video/*">
 <table><thead><tr><th>指標</th><th>地声</th><th>裏声</th><th>直近</th></tr></thead><tbody id="calTb"></tbody></table>
 
+<h2>しきい値</h2>
+<p class="note">判定がしっくりこないときに動かしてください。設定はこの端末に保存されます。</p>
+<div class="set">
+<label for="s_lo">ミックス域の下限<output id="o_lo"></output></label><input type="range" id="s_lo" min="0.1" max="0.5" step="0.01"><small>これより地声側を「地声寄り」と判定</small>
+<label for="s_hi">ミックス域の上限<output id="o_hi"></output></label><input type="range" id="s_hi" min="0.5" max="0.9" step="0.01"><small>これより裏声側を「裏声寄り」と判定</small>
+<label for="s_br">ひっくり返り：音色の変化量<output id="o_br"></output></label><input type="range" id="s_br" min="0.2" max="1.2" step="0.05"><small>大きくするほど、はっきりした切り替わりだけを検出</small>
+<label for="s_pj">ひっくり返り：音程の跳び<output id="o_pj"></output></label><input type="range" id="s_pj" min="2" max="13" step="1"><small>0.15秒でこれ以上音程が跳んだら検出。速いサイレンで点線が多すぎるときは上げるかオフに</small>
+<label for="s_vol">声の検出感度<output id="o_vol"></output></label><input type="range" id="s_vol" min="1" max="10" step="1"><small>上げるほど小さい声やハミングも拾います（雑音も拾いやすくなります）</small>
+</div>
+<div class="row"><button id="thReset">初期値に戻す</button></div>
+
 <details><summary>何を測っているか</summary>
 <ul>
 <li><b>H1–H2</b>：基音と第2倍音の強さの差。声帯がしっかり閉じる地声では小さく、裏声では大きくなります。</li>
-<li><b>スペクトル傾斜</b>（1–5kHz と 50Hz–1kHz のエネルギー比）：地声は高い倍音が豊かで、裏声は少なめです。</li>
+<li><b>倍音の傾き</b>（5kHzまでの各倍音の強さが、1オクターブ上がるごとに何dB下がるか）：地声はゆるやかで高い倍音まで残り、裏声は急に弱くなります。音の高さに左右されにくい測り方です。</li>
 <li><b>周期性</b>：息漏れが多いほど下がります。</li>
 </ul>
 <p>この3つを登録した地声（0）と裏声（1）を結ぶ線の上に乗せて、0.33〜0.67の範囲を「ミックス域」としています。録音の解析では、音色や音程が急に切り替わった所を「ひっくり返り」として縦線で示します。</p>
@@ -102,13 +118,13 @@ details p,details li{font-size:15px}
 <script>
 {
 const $=id=>document.getElementById(id);
-const DEF={chest:{h:3,a:-14,c:.92,f0:0},head:{h:14,a:-27,c:.82,f0:0}};
-const SC={h:5,a:6,c:.12},WT={h:1,a:1,c:.5};
+const DEF={chest:{h:3,a:-7,c:.92,f0:0},head:{h:14,a:-15,c:.82,f0:0}};
+const SC={h:5,a:3,c:.12},WT={h:1,a:1,c:.5};
 const COL=[[228,87,46],[242,165,65],[42,157,181]];
 const NN=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
 let cal={chest:null,head:null};
-try{const v=JSON.parse(localStorage.getItem('mixcal2')||'null');if(v)cal=v}catch(e){}
-const saveCal=()=>{try{localStorage.setItem('mixcal2',JSON.stringify(cal))}catch(e){}};
+try{const v=JSON.parse(localStorage.getItem('mixcal3')||'null');if(v)cal=v}catch(e){}
+const saveCal=()=>{try{localStorage.setItem('mixcal3',JSON.stringify(cal))}catch(e){}};
 const ref=()=>({chest:cal.chest||DEF.chest,head:cal.head||DEF.head});
 
 function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
@@ -128,17 +144,20 @@ let b=tau;const s0=c[tau-1],s1=c[tau],s2=c[tau+1],den=s0+s2-2*s1;if(den>0)b=tau+
 return{f0:sr/b,c:Math.max(0,1-c[tau])}}
 
 function feats(x,sr){const N=x.length;let e=0;for(let i=0;i<N;i++)e+=x[i]*x[i];const rms=Math.sqrt(e/N);
-if(rms<.003)return{rms};const p=yin(x,sr);if(!p)return{rms};
+if(rms<rmsMin())return{rms};const p=yin(x,sr);if(!p)return{rms};
 const re=new Float32Array(N),im=new Float32Array(N);for(let i=0;i<N;i++)re[i]=x[i]*(.5-.5*Math.cos(2*Math.PI*i/(N-1)));fft(re,im);
 const H=N>>1,P=new Float32Array(H);for(let i=0;i<H;i++)P[i]=re[i]*re[i]+im[i]*im[i];
 const bw=sr/N,hm=k=>{const c=k*p.f0/bw;let m=1e-12;for(let i=Math.max(1,Math.floor(c*.94));i<=Math.min(H-1,Math.ceil(c*1.06));i++)if(P[i]>m)m=P[i];return m};
-let lo=1e-12,hi=1e-12;for(let i=1;i<H;i++){const f=i*bw;if(f>=50&&f<1000)lo+=P[i];else if(f>=1000&&f<5000)hi+=P[i]}
-const f={rms,f0:p.f0,c:p.c,h:10*Math.log10(hm(1)/hm(2)),a:10*Math.log10(hi/lo),m:69+12*Math.log2(p.f0/440)};
+const K=Math.min(30,Math.floor(5000/p.f0));let sl=0;if(K>=3){const ys=[];for(let k=1;k<=K;k++)ys.push(10*Math.log10(hm(k)));const top=Math.max(...ys);let sx=0,sy=0,sxx=0,sxy=0;for(let k=1;k<=K;k++){const xx=Math.log2(k),yy=Math.max(ys[k-1],top-60);sx+=xx;sy+=yy;sxx+=xx*xx;sxy+=xx*yy}sl=(K*sxy-sx*sy)/(K*sxx-sx*sx)}
+const f={rms,f0:p.f0,c:p.c,h:10*Math.log10(hm(1)/hm(2)),a:sl,m:69+12*Math.log2(p.f0/440)};
 f.s=score(f);return f}
 
 function score(f){const r=ref();let n=0,d=0;for(const k in WT){const dd=(r.head[k]-r.chest[k])/SC[k],xx=(f[k]-r.chest[k])/SC[k];n+=WT[k]*xx*dd;d+=WT[k]*dd*dd}return d>.01?n/d:.5}
 const med=a=>{if(!a.length)return NaN;const b=[...a].sort((x,y)=>x-y);return b[b.length>>1]};
-const zone=s=>s<.33?0:s<.67?1:2;
+const THD={lo:.33,hi:.67,br:.4,pj:3,vol:3};let TH={...THD};
+try{const v=JSON.parse(localStorage.getItem('mixth')||'null');if(v)TH={...THD,...v}}catch(e){}
+const rmsMin=()=>.008*Math.pow(.6,TH.vol-1);
+const zone=s=>s<TH.lo?0:s<TH.hi?1:2;
 const ZN=['地声寄り','ミックス域','裏声寄り'];
 const note=m=>{const r=Math.round(m);return NN[((r%12)+12)%12]+(Math.floor(r/12)-1)};
 const col=s=>{s=Math.max(0,Math.min(1,s));const i=s<.5?0:1,t=s<.5?s*2:(s-.5)*2;return'rgb('+COL[i].map((v,k)=>Math.round(v+(COL[i+1][k]-v)*t)).join(',')+')'};
@@ -149,7 +168,7 @@ function reset(){hist=[];breaks=[];segStart=0;lastV=-9;lastBreak=-9;recent=[]}
 function push(t,f){const p={t,f0:f.f0,m:f.m,s:f.s,rms:f.rms};
 if(f.f0){if(t-lastV>.1){segStart=t;recent=[]}lastV=t;recent.push(f.s);if(recent.length>5)recent.shift();p.sm=med(recent);
 let q=null;for(let i=hist.length-1;i>=0&&hist[i].t>=t-.2;i--){const h=hist[i];if(h.f0&&h.t>=segStart&&h.t<=t-.12){q=h;break}}
-if(q&&t-lastBreak>.5&&(Math.abs(p.sm-q.sm)>.4||Math.abs(p.m-q.m)>3)){breaks.push(t);lastBreak=t}}
+if(q&&t-lastBreak>.5&&(Math.abs(p.sm-q.sm)>TH.br||(TH.pj<13&&Math.abs(p.m-q.m)>TH.pj))){breaks.push(t);lastBreak=t}}
 hist.push(p);return p}
 
 function show(s,f0,extra){const nd=$('needle');if(s==null){nd.style.opacity=.25;$('verdict').textContent='—';$('sub').textContent=extra||'声を出すと判定します';return}
@@ -157,8 +176,10 @@ nd.style.opacity=1;nd.style.left=(Math.max(0,Math.min(1,s))*100)+'%';const z=zon
 let sub=note(69+12*Math.log2(f0/440))+' · '+Math.round(f0)+' Hz · 指標 '+s.toFixed(2);
 const cf=cal.chest&&cal.chest.f0;if(z===0&&cf&&f0>cf*Math.pow(2,4/12))sub+=' · 張り上げに注意';$('sub').textContent=sub}
 
+const probe=document.createElement('span');probe.style.display='none';document.body.appendChild(probe);
+const cssCol=v=>{probe.style.color='var('+v+')';return getComputedStyle(probe).color};
 function draw(){const cv=$('tl'),W=cv.clientWidth,H=cv.clientHeight,dpr=window.devicePixelRatio||1;if(!W)return;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
-const cs=getComputedStyle(document.body),mute=cs.getPropertyValue('--mute').trim()||'#888',line=cs.getPropertyValue('--line').trim()||'#ddd';
+const mute=cssCol('--mute'),line=cssCol('--line');
 g.font='12px "Zen Kaku Gothic New",sans-serif';
 const t1=live?ac.currentTime:(hist.length?hist[hist.length-1].t:1),t0=live?t1-8:0,span=Math.max(t1-t0,1);
 const pts=hist.filter(p=>p.f0&&p.t>=t0);
@@ -203,11 +224,11 @@ for(let i=0;i+N<=x.length;i+=hop){const f=feats(x.subarray(i,i+N),sr);f.t=i/sr;o
 let mx=0;for(const f of out)if(f.rms>mx)mx=f.rms;for(const f of out)if(f.rms<mx*.08){delete f.f0}
 return{frames:out,trunc}}
 
-$('file').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;if(live)stopLive();
-try{const{frames,trunc}=await analyze(file);reset();for(const f of frames)push(f.t,f);const v=hist.filter(h=>h.f0);
-if(v.length<10){show(null,0);draw();msg('声がほとんど検出できませんでした。もう少し近くで録音してください。',true);return}
-lastF={h:med(frames.filter(f=>f.f0).map(f=>f.h)),a:med(frames.filter(f=>f.f0).map(f=>f.a)),c:med(frames.filter(f=>f.f0).map(f=>f.c)),f0:med(v.map(h=>h.f0))};
-const s=med(v.map(h=>h.s));show(s,lastF.f0);draw();renderCal();
+let lastFile=null,lastRes=null;
+function showFile(){const{frames,trunc}=lastRes;reset();for(const f of frames)push(f.t,f);const v=hist.filter(h=>h.f0);
+if(v.length<10){show(null,0);draw();$('sum').style.display='none';msg('声がほとんど検出できませんでした。近くで録音するか、しきい値の「声の検出感度」を上げてください。',true);return}
+const vf=frames.filter(f=>f.f0);lastF={h:med(vf.map(f=>f.h)),a:med(vf.map(f=>f.a)),c:med(vf.map(f=>f.c)),f0:med(v.map(h=>h.f0))};
+show(med(v.map(h=>h.s)),lastF.f0);draw();renderCal();
 const cnt=[0,0,0];for(const h of v)cnt[zone(h.sm??h.s)]++;const pc=cnt.map(c=>Math.round(c/v.length*100));
 const mn=Math.min(...v.map(h=>h.m)),mxm=Math.max(...v.map(h=>h.m));
 $('sum').style.display='block';
@@ -215,7 +236,8 @@ $('sum').innerHTML='<b>録音全体の内訳</b><div class="bar">'+pc.map((p,i)=
 ZN.map((z,i)=>'<span class="dot" style="background:'+col(i/2)+'"></span>'+z+' '+pc[i]+'%').join('　')+
 '<br>音域 '+note(mn)+'〜'+note(mxm)+' · ひっくり返り '+breaks.length+' 回'+(trunc?' · 最初の60秒のみ解析':'');
 msg(breaks.length?'縦の点線が急に声区が切り替わった所です。':'急な切り替わりは見つかりませんでした。')}
-catch(err){msg('このファイルは読み込めませんでした。m4a・mp3・wavなどの音声で試してください。',true)}};
+async function runFile(){try{lastRes=await analyze(lastFile);showFile()}catch(err){lastRes=null;msg('このファイルは読み込めませんでした。m4a・mp3・wavなどの音声で試してください。',true)}}
+$('file').onchange=e=>{const file=e.target.files[0];e.target.value='';if(!file)return;if(live)stopLive();lastFile=file;runFile()};
 
 let calType=null;
 function refOf(fr,src){return{h:med(fr.map(f=>f.h)),a:med(fr.map(f=>f.a)),c:med(fr.map(f=>f.c)),f0:med(fr.map(f=>f.f0)),src}}
@@ -245,11 +267,18 @@ try{const{frames}=await analyze(file);finishCal(calType,frames.filter(f=>f.f0))}
 
 const st=o=>!o?'目安値':o.src==='siren'?'自動設定':'登録済み';
 function renderCal(){const r=ref(),fmt=(o,k,d)=>o&&isFinite(o[k])?o[k].toFixed(d):'—',pitch=o=>o&&o.f0?note(69+12*Math.log2(o.f0/440)):'—';
-const rows=[['H1–H2 (dB)','h',1],['スペクトル傾斜 (dB)','a',1],['周期性','c',2]];
+const rows=[['H1–H2 (dB)','h',1],['倍音の傾き (dB/oct)','a',1],['周期性','c',2]];
 $('calTb').innerHTML=rows.map(([n,k,d])=>'<tr><td>'+n+'</td><td>'+fmt(r.chest,k,d)+'</td><td>'+fmt(r.head,k,d)+'</td><td>'+fmt(lastF,k,d)+'</td></tr>').join('')+
 '<tr><td>音の高さ</td><td>'+pitch(cal.chest)+'</td><td>'+pitch(cal.head)+'</td><td>'+pitch(lastF)+'</td></tr>'+
 '<tr><td>状態</td><td>'+st(cal.chest)+'</td><td>'+st(cal.head)+'</td><td></td></tr>'}
-renderCal();draw();
+const fmtTh={lo:v=>v.toFixed(2),hi:v=>v.toFixed(2),br:v=>v.toFixed(2),pj:v=>v>=13?'オフ':v+' 半音',vol:v=>v+' / 10'};
+function applyTh(){for(const k in TH){$('s_'+k).value=TH[k];$('o_'+k).textContent=fmtTh[k](TH[k])}$('tk1').style.left=TH.lo*100+'%';$('tk2').style.left=TH.hi*100+'%'}
+let thTimer=null;
+function thChanged(k){try{localStorage.setItem('mixth',JSON.stringify(TH))}catch(e){}applyTh();
+if(!live&&lastFile){clearTimeout(thTimer);thTimer=setTimeout(()=>{if(k==='vol')runFile();else if(lastRes)showFile()},250)}}
+for(const k in THD)$('s_'+k).addEventListener('input',e=>{TH[k]=+e.target.value;thChanged(k)});
+$('thReset').onclick=()=>{TH={...THD};thChanged('vol')};
+applyTh();renderCal();draw();
 }
 </script>
 </body>
