@@ -1,0 +1,256 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ミックスボイス判定</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+<style>
+/* VOICE: 静かな練習道具。チューナーのように一目で読める
+   IDEA: ギターチューナー／VUメーター。針が地声〜裏声の帯の上を動く
+   PICTURE: 大きなメーターと判定、その下に音程の軌跡（声区で色分け）
+   COLOUR and TYPE: 白地と墨色。地声=朱、ミックス=琥珀、裏声=青緑。Zen Kaku Gothic New
+   LAYOUT: 一段組。上に道具、下に登録と説明。600px以下でも同じ順で縦積み */
+:root{color-scheme:light dark;--bg:light-dark(#ffffff,#121317);--ink:light-dark(#16161a,#ececf0);--mute:light-dark(#6b6b75,#9a9aa6);--line:light-dark(#e6e6ea,#2a2b32);--card:light-dark(#f7f7f9,#1b1c22);--chest:#e4572e;--mix:#f2a541;--head:#2a9db5}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+.wrap{max-width:760px;margin:0 auto;padding:clamp(20px,4vw,48px) max(4vw,16px)}
+h1{font-size:clamp(28px,6vw,40px);line-height:1.1;margin:0 0 6px;text-wrap:balance}
+.lead{color:var(--mute);margin:0 0 22px;font-size:15px}
+.modes{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:18px}
+button,.btn{font:inherit;font-size:16px;min-height:44px;padding:0 18px;border-radius:999px;border:1.5px solid var(--ink);background:transparent;color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+button.pri{background:var(--ink);color:var(--bg)}
+button:focus-visible,.btn:focus-within{outline:3px solid var(--mix);outline-offset:2px}
+button:disabled{opacity:.4;cursor:default}
+input[type=file]{position:absolute;width:1px;height:1px;opacity:0}
+.read{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin:6px 0 14px}
+#verdict{font-size:clamp(34px,8vw,52px);font-weight:700;line-height:1.05}
+#sub{color:var(--mute);font-variant-numeric:tabular-nums;white-space:nowrap}
+.meter{position:relative;height:30px;border-radius:15px;background:linear-gradient(90deg,var(--chest),var(--mix) 50%,var(--head))}
+.meter i{position:absolute;top:0;bottom:0;width:2px;background:var(--bg);opacity:.7}
+#needle{position:absolute;top:-7px;bottom:-7px;width:6px;margin-left:-3px;border-radius:3px;background:var(--ink);box-shadow:0 0 0 3px var(--bg);left:50%;transition:left .12s linear;opacity:.25}
+.zones{display:grid;grid-template-columns:1fr 1fr 1fr;font-size:14px;color:var(--mute);margin-top:8px}
+.zones span:nth-child(2){text-align:center}.zones span:last-child{text-align:right}
+.fig{position:relative;height:220px;margin-top:22px;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.fig canvas{position:absolute;inset:0;width:100%;height:100%}
+#msg{min-height:1.6em;margin:12px 0 0;font-size:15px}
+#msg.err{color:var(--chest)}
+#sum{display:none;margin-top:16px;background:var(--card);border-radius:14px;padding:16px}
+.bar{display:flex;height:14px;border-radius:7px;overflow:hidden;margin:8px 0}
+.bar b{display:block;height:100%}
+h2{font-size:22px;margin:40px 0 8px}
+p.note{color:var(--mute);font-size:15px;margin:4px 0 14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;margin:10px 0}
+table{width:100%;border-collapse:collapse;font-size:15px;margin-top:10px}
+th,td{padding:8px 6px;border-bottom:1px solid var(--line);text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+th:first-child,td:first-child{text-align:left;white-space:normal}
+th{font-weight:700;color:var(--mute);font-size:14px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+details{margin-top:12px;border-top:1px solid var(--line);padding-top:10px}
+summary{cursor:pointer;font-weight:700;min-height:44px;display:flex;align-items:center}
+details p,details li{font-size:15px}
+@media(max-width:600px){table{font-size:13px}th,td{padding:7px 3px}}
+@media(prefers-reduced-motion:reduce){#needle{transition:none}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<h1>ミックスボイス判定</h1>
+<p class="lead">今の声が、自分の地声と裏声のあいだのどこにあるかを針で示します。</p>
+
+<div class="modes">
+  <button id="liveBtn" class="pri">マイクで判定</button>
+  <label class="btn" id="fileLbl">録音ファイルを解析<input type="file" id="file" accept="audio/*,video/*"></label>
+</div>
+
+<div class="read"><div id="verdict">—</div><div id="sub">声を出すと判定します</div></div>
+<div class="meter"><i style="left:33.3%"></i><i style="left:66.6%"></i><div id="needle"></div></div>
+<div class="zones"><span>地声寄り</span><span>ミックス域</span><span>裏声寄り</span></div>
+<div class="fig"><canvas id="tl"></canvas></div>
+<div id="msg"></div>
+<div id="sum"></div>
+
+<h2>自分の地声と裏声を登録</h2>
+<p class="note">判定の物差しになります。未登録のときは一般的な目安値で判定します。</p>
+<p class="note"><b>かんたん：サイレンで自動設定</b>　低い音から出せる一番高い音まで、声を途切れさせずに滑らかに上げて、また下ろしてください（8秒で1往復。ハミングでもOK）。声が切り替わる所の前後から地声と裏声を自動で見つけます。</p>
+<div class="row"><button id="calSiren" class="pri">サイレンで自動設定</button></div>
+<p class="note"><b>正確：個別に登録</b>　<b>同じ高さの音</b>を<b>普段の練習と同じ音量</b>で3秒伸ばしてください（男性ならE4前後、女性ならA4前後がおすすめ）。</p>
+<div class="row">
+  <button id="calChest"><span class="dot" style="background:var(--chest)"></span>地声を登録</button>
+  <button id="calHead"><span class="dot" style="background:var(--head)"></span>裏声を登録</button>
+  <button id="calReset">登録を消す</button>
+</div>
+<input type="file" id="calFile" accept="audio/*,video/*">
+<table><thead><tr><th>指標</th><th>地声</th><th>裏声</th><th>直近</th></tr></thead><tbody id="calTb"></tbody></table>
+
+<details><summary>何を測っているか</summary>
+<ul>
+<li><b>H1–H2</b>：基音と第2倍音の強さの差。声帯がしっかり閉じる地声では小さく、裏声では大きくなります。</li>
+<li><b>スペクトル傾斜</b>（1–5kHz と 50Hz–1kHz のエネルギー比）：地声は高い倍音が豊かで、裏声は少なめです。</li>
+<li><b>周期性</b>：息漏れが多いほど下がります。</li>
+</ul>
+<p>この3つを登録した地声（0）と裏声（1）を結ぶ線の上に乗せて、0.33〜0.67の範囲を「ミックス域」としています。録音の解析では、音色や音程が急に切り替わった所を「ひっくり返り」として縦線で示します。</p>
+</details>
+<details><summary>限界と注意</summary>
+<p>ミックスボイスには音響的な統一定義がなく、これは科学的な判定ではなく練習の目安です。本来の声帯接触の計測にはEGG（電気声門図）が必要です。小さい声ではH1–H2が上がりやすいので、登録と練習は同じ音量で行ってください。高い音で「地声寄り」が出るときは張り上げている可能性があります。雑音やイヤホンマイク、スマホの自動音量調整でも数値は変わります。</p>
+<p>マイクが使えない画面では、ボイスメモなどで録音して「ファイルに保存」し、録音ファイルを解析で選んでください。</p>
+</details>
+</div>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const DEF={chest:{h:3,a:-14,c:.92,f0:0},head:{h:14,a:-27,c:.82,f0:0}};
+const SC={h:5,a:6,c:.12},WT={h:1,a:1,c:.5};
+const COL=[[228,87,46],[242,165,65],[42,157,181]];
+const NN=['C','C#','D','D#','E','F','F#','G','G#','A','A#','B'];
+let cal={chest:null,head:null};
+try{const v=JSON.parse(localStorage.getItem('mixcal2')||'null');if(v)cal=v}catch(e){}
+const saveCal=()=>{try{localStorage.setItem('mixcal2',JSON.stringify(cal))}catch(e){}};
+const ref=()=>({chest:cal.chest||DEF.chest,head:cal.head||DEF.head});
+
+function fft(re,im){const n=re.length;for(let i=1,j=0;i<n;i++){let b=n>>1;for(;j&b;b>>=1)j^=b;j^=b;if(i<j){let t=re[i];re[i]=re[j];re[j]=t;t=im[i];im[i]=im[j];im[j]=t}}
+for(let len=2;len<=n;len<<=1){const a=-2*Math.PI/len,wr=Math.cos(a),wi=Math.sin(a),h=len>>1;for(let i=0;i<n;i+=len){let cr=1,ci=0;for(let k=0;k<h;k++){const u=i+k,v=u+h,tr=re[v]*cr-im[v]*ci,ti=re[v]*ci+im[v]*cr;re[v]=re[u]-tr;im[v]=im[u]-ti;re[u]+=tr;im[u]+=ti;const nr=cr*wr-ci*wi;ci=cr*wi+ci*wr;cr=nr}}}}
+
+function yin(x,sr){const tMin=Math.floor(sr/1100),tMax=Math.ceil(sr/70),W=Math.min(Math.round(sr*.03),x.length-tMax-2);if(W<tMax/2)return null;
+const Lb=W+tMax+2;let L=1;while(L<Lb+W)L<<=1;
+const ar=new Float32Array(L),ai=new Float32Array(L),br=new Float32Array(L),bi=new Float32Array(L);
+for(let i=0;i<W;i++)ar[i]=x[i];for(let i=0;i<Lb;i++)br[i]=x[i];fft(ar,ai);fft(br,bi);
+for(let i=0;i<L;i++){const r=ar[i]*br[i]+ai[i]*bi[i],m=ar[i]*bi[i]-ai[i]*br[i];ar[i]=r;ai[i]=-m}fft(ar,ai);
+const ps=new Float64Array(Lb+1);for(let i=0;i<Lb;i++)ps[i+1]=ps[i]+x[i]*x[i];
+const c=new Float32Array(tMax+2);let run=0;c[0]=1;
+for(let t=1;t<=tMax+1;t++){const s=Math.max(0,ps[W]+ps[t+W]-ps[t]-2*ar[t]/L);run+=s;c[t]=run?s*t/run:1}
+let tau=-1;for(let t=tMin;t<=tMax;t++){if(c[t]<.15){while(t<tMax&&c[t+1]<c[t])t++;tau=t;break}}
+if(tau<0){let m=1;for(let t=tMin;t<=tMax;t++)if(c[t]<m){m=c[t];tau=t}if(m>.35)return null}
+let b=tau;const s0=c[tau-1],s1=c[tau],s2=c[tau+1],den=s0+s2-2*s1;if(den>0)b=tau+(s0-s2)/(2*den);
+return{f0:sr/b,c:Math.max(0,1-c[tau])}}
+
+function feats(x,sr){const N=x.length;let e=0;for(let i=0;i<N;i++)e+=x[i]*x[i];const rms=Math.sqrt(e/N);
+if(rms<.003)return{rms};const p=yin(x,sr);if(!p)return{rms};
+const re=new Float32Array(N),im=new Float32Array(N);for(let i=0;i<N;i++)re[i]=x[i]*(.5-.5*Math.cos(2*Math.PI*i/(N-1)));fft(re,im);
+const H=N>>1,P=new Float32Array(H);for(let i=0;i<H;i++)P[i]=re[i]*re[i]+im[i]*im[i];
+const bw=sr/N,hm=k=>{const c=k*p.f0/bw;let m=1e-12;for(let i=Math.max(1,Math.floor(c*.94));i<=Math.min(H-1,Math.ceil(c*1.06));i++)if(P[i]>m)m=P[i];return m};
+let lo=1e-12,hi=1e-12;for(let i=1;i<H;i++){const f=i*bw;if(f>=50&&f<1000)lo+=P[i];else if(f>=1000&&f<5000)hi+=P[i]}
+const f={rms,f0:p.f0,c:p.c,h:10*Math.log10(hm(1)/hm(2)),a:10*Math.log10(hi/lo),m:69+12*Math.log2(p.f0/440)};
+f.s=score(f);return f}
+
+function score(f){const r=ref();let n=0,d=0;for(const k in WT){const dd=(r.head[k]-r.chest[k])/SC[k],xx=(f[k]-r.chest[k])/SC[k];n+=WT[k]*xx*dd;d+=WT[k]*dd*dd}return d>.01?n/d:.5}
+const med=a=>{if(!a.length)return NaN;const b=[...a].sort((x,y)=>x-y);return b[b.length>>1]};
+const zone=s=>s<.33?0:s<.67?1:2;
+const ZN=['地声寄り','ミックス域','裏声寄り'];
+const note=m=>{const r=Math.round(m);return NN[((r%12)+12)%12]+(Math.floor(r/12)-1)};
+const col=s=>{s=Math.max(0,Math.min(1,s));const i=s<.5?0:1,t=s<.5?s*2:(s-.5)*2;return'rgb('+COL[i].map((v,k)=>Math.round(v+(COL[i+1][k]-v)*t)).join(',')+')'};
+const msg=(t,err)=>{$('msg').textContent=t;$('msg').className=err?'err':''};
+
+let hist=[],breaks=[],segStart=0,lastV=-9,lastBreak=-9,recent=[];
+function reset(){hist=[];breaks=[];segStart=0;lastV=-9;lastBreak=-9;recent=[]}
+function push(t,f){const p={t,f0:f.f0,m:f.m,s:f.s,rms:f.rms};
+if(f.f0){if(t-lastV>.1){segStart=t;recent=[]}lastV=t;recent.push(f.s);if(recent.length>5)recent.shift();p.sm=med(recent);
+let q=null;for(let i=hist.length-1;i>=0&&hist[i].t>=t-.2;i--){const h=hist[i];if(h.f0&&h.t>=segStart&&h.t<=t-.12){q=h;break}}
+if(q&&t-lastBreak>.5&&(Math.abs(p.sm-q.sm)>.4||Math.abs(p.m-q.m)>3)){breaks.push(t);lastBreak=t}}
+hist.push(p);return p}
+
+function show(s,f0,extra){const nd=$('needle');if(s==null){nd.style.opacity=.25;$('verdict').textContent='—';$('sub').textContent=extra||'声を出すと判定します';return}
+nd.style.opacity=1;nd.style.left=(Math.max(0,Math.min(1,s))*100)+'%';const z=zone(s);$('verdict').textContent=ZN[z];$('verdict').style.color=col(s);
+let sub=note(69+12*Math.log2(f0/440))+' · '+Math.round(f0)+' Hz · 指標 '+s.toFixed(2);
+const cf=cal.chest&&cal.chest.f0;if(z===0&&cf&&f0>cf*Math.pow(2,4/12))sub+=' · 張り上げに注意';$('sub').textContent=sub}
+
+function draw(){const cv=$('tl'),W=cv.clientWidth,H=cv.clientHeight,dpr=window.devicePixelRatio||1;if(!W)return;cv.width=W*dpr;cv.height=H*dpr;const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W,H);
+const cs=getComputedStyle(document.body),mute=cs.getPropertyValue('--mute').trim()||'#888',line=cs.getPropertyValue('--line').trim()||'#ddd';
+g.font='12px "Zen Kaku Gothic New",sans-serif';
+const t1=live?ac.currentTime:(hist.length?hist[hist.length-1].t:1),t0=live?t1-8:0,span=Math.max(t1-t0,1);
+const pts=hist.filter(p=>p.f0&&p.t>=t0);
+if(!pts.length){g.fillStyle=mute;g.fillText('ここに音程の軌跡が出ます（色は声区）',12,H/2);return}
+let lo=Infinity,hi=-Infinity;for(const p of pts){if(p.m<lo)lo=p.m;if(p.m>hi)hi=p.m}lo=Math.floor(lo)-2;hi=Math.ceil(hi)+2;if(hi-lo<14){const c=(hi+lo)/2;lo=Math.floor(c-7);hi=lo+14}
+const L=36,X=t=>L+(t-t0)/span*(W-L-6),Y=m=>8+(hi-m)/(hi-lo)*(H-26);
+const step=hi-lo>30?12:hi-lo>18?6:3;
+for(let m=Math.ceil(lo);m<=hi;m++){if(((m%step)+step)%step)continue;g.strokeStyle=line;g.lineWidth=1;g.beginPath();g.moveTo(L,Y(m));g.lineTo(W,Y(m));g.stroke();g.fillStyle=mute;g.fillText(note(m),2,Y(m)+4)}
+g.fillStyle=mute;g.fillText(live?'直近8秒':span.toFixed(1)+' 秒',L,H-4);
+g.setLineDash([3,3]);g.strokeStyle=mute;for(const b of breaks){if(b<t0)continue;g.beginPath();g.moveTo(X(b),6);g.lineTo(X(b),H-20);g.stroke()}g.setLineDash([]);
+g.lineWidth=3;g.lineCap='round';
+for(let i=1;i<pts.length;i++){const a=pts[i-1],b=pts[i];if(b.t-a.t>.1)continue;g.strokeStyle=col(b.sm??b.s);g.beginPath();g.moveTo(X(a.t),Y(a.m));g.lineTo(X(b.t),Y(b.m));g.stroke()}}
+new ResizeObserver(()=>draw()).observe($('tl'));
+
+let ac=null,an=null,buf=null,live=false,stream=null,tick=0,cap=null,lastF=null;
+const nfor=sr=>sr>40000?4096:2048;
+async function startLive(){
+try{if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia)throw new Error('no');
+ac=new(window.AudioContext||window.webkitAudioContext)();ac.resume&&ac.resume();
+stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false,noiseSuppression:false,autoGainControl:false}});
+if(ac.state==='suspended')await ac.resume();const src=ac.createMediaStreamSource(stream);an=ac.createAnalyser();an.fftSize=nfor(ac.sampleRate);src.connect(an);buf=new Float32Array(an.fftSize);
+reset();live=true;$('liveBtn').textContent='停止';$('sum').style.display='none';msg('判定中。ロングトーンやサイレンで針の動きを見てください。');requestAnimationFrame(loop)}
+catch(e){stopLive();msg('この画面ではマイクが使えません。録音して「録音ファイルを解析」を使うか、このページをPCのブラウザで開いてください。',true)}}
+function stopLive(){live=false;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;if(ac)ac.close().catch(()=>{});ac=null;$('liveBtn').textContent='マイクで判定';if(cap&&cap.live)cap=null}
+function loop(){if(!live)return;requestAnimationFrame(loop);if(tick++%3)return;
+an.getFloatTimeDomainData(buf);const f=feats(buf,ac.sampleRate),t=ac.currentTime;const p=push(t,f);
+const cut=t-9;while(hist.length&&hist[0].t<cut)hist.shift();
+if(f.f0){f.t=t;lastF=f;if(cap)cap.frames.push(f)}
+if(cap&&t>=cap.until){const c=cap;cap=null;finishCal(c.type,c.frames)}
+const rv=hist.filter(h=>h.f0&&h.t>t-.6);
+if(rv.length>=4&&t-lastV<.25)show(med(rv.map(h=>h.s)),med(rv.map(h=>h.f0)));else show(null,0,cap?'登録中…声を伸ばしてください':'声を出すと判定します');
+draw();if(tick%20===0)renderCal()}
+$('liveBtn').onclick=()=>live?stopLive():startLive();
+
+async function decode(file){const arr=await file.arrayBuffer();const SR=32000;const oc=new(window.OfflineAudioContext||window.webkitOfflineAudioContext)(1,SR,SR);
+const ab=await new Promise((res,rej)=>{const r=oc.decodeAudioData(arr,res,rej);if(r&&r.catch)r.catch(rej)});
+const n=Math.min(ab.length,Math.round(ab.sampleRate*60)),x=new Float32Array(n);for(let ch=0;ch<ab.numberOfChannels;ch++){const d=ab.getChannelData(ch);for(let i=0;i<n;i++)x[i]+=d[i]/ab.numberOfChannels}
+return{x,sr:ab.sampleRate,trunc:ab.length>n}}
+async function analyze(file){msg('解析中…');await new Promise(r=>setTimeout(r,30));
+const{x,sr,trunc}=await decode(file);const N=nfor(sr),hop=Math.round(sr*.02);const out=[];
+for(let i=0;i+N<=x.length;i+=hop){const f=feats(x.subarray(i,i+N),sr);f.t=i/sr;out.push(f);if(out.length%400===0)await new Promise(r=>setTimeout(r,0))}
+let mx=0;for(const f of out)if(f.rms>mx)mx=f.rms;for(const f of out)if(f.rms<mx*.08){delete f.f0}
+return{frames:out,trunc}}
+
+$('file').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file)return;if(live)stopLive();
+try{const{frames,trunc}=await analyze(file);reset();for(const f of frames)push(f.t,f);const v=hist.filter(h=>h.f0);
+if(v.length<10){show(null,0);draw();msg('声がほとんど検出できませんでした。もう少し近くで録音してください。',true);return}
+lastF={h:med(frames.filter(f=>f.f0).map(f=>f.h)),a:med(frames.filter(f=>f.f0).map(f=>f.a)),c:med(frames.filter(f=>f.f0).map(f=>f.c)),f0:med(v.map(h=>h.f0))};
+const s=med(v.map(h=>h.s));show(s,lastF.f0);draw();renderCal();
+const cnt=[0,0,0];for(const h of v)cnt[zone(h.sm??h.s)]++;const pc=cnt.map(c=>Math.round(c/v.length*100));
+const mn=Math.min(...v.map(h=>h.m)),mxm=Math.max(...v.map(h=>h.m));
+$('sum').style.display='block';
+$('sum').innerHTML='<b>録音全体の内訳</b><div class="bar">'+pc.map((p,i)=>'<b style="width:'+p+'%;background:'+col(i/2)+'"></b>').join('')+'</div>'+
+ZN.map((z,i)=>'<span class="dot" style="background:'+col(i/2)+'"></span>'+z+' '+pc[i]+'%').join('　')+
+'<br>音域 '+note(mn)+'〜'+note(mxm)+' · ひっくり返り '+breaks.length+' 回'+(trunc?' · 最初の60秒のみ解析':'');
+msg(breaks.length?'縦の点線が急に声区が切り替わった所です。':'急な切り替わりは見つかりませんでした。')}
+catch(err){msg('このファイルは読み込めませんでした。m4a・mp3・wavなどの音声で試してください。',true)}};
+
+let calType=null;
+function refOf(fr,src){return{h:med(fr.map(f=>f.h)),a:med(fr.map(f=>f.a)),c:med(fr.map(f=>f.c)),f0:med(fr.map(f=>f.f0)),src}}
+function autoCal(frames){const v=frames.filter(f=>f.f0).sort((x,y)=>x.t-y.t);
+if(v.length<30){msg('声が短すぎます。8秒ほどかけて上下にサイレンしてください。',true);return}
+const ms=v.map(f=>f.m).sort((x,y)=>x-y),range=ms[Math.floor(ms.length*.95)]-ms[Math.floor(ms.length*.05)];
+if(range<7){msg('音域の幅が狭すぎます（'+range.toFixed(0)+'半音）。もっと低い音から高い音まで上下してください。',true);return}
+const sm=(k,i)=>med(v.slice(Math.max(0,i-2),i+3).map(f=>f[k]));const hz=v.map((f,i)=>sm('h',i)),az=v.map((f,i)=>sm('a',i));
+let best=0,bi=-1;for(let i=1;i<v.length;i++){let j=i;while(j>0&&v[i].t-v[j-1].t<=.16&&v[j].t-v[j-1].t<.1)j--;if(v[i].t-v[j].t<.1)continue;
+const J=(hz[i]-hz[j])/SC.h-(az[i]-az[j])/SC.a;if(Math.abs(J)>Math.abs(best)){best=J;bi=i}}
+let chest=null,head=null,how='';
+if(bi>=0&&Math.abs(best)>=1.5){const tb=v[bi].t,pre=v.filter(f=>f.t>=tb-.6&&f.t<=tb-.18),post=v.filter(f=>f.t>=tb+.05&&f.t<=tb+.5);
+if(pre.length>=5&&post.length>=5){[chest,head]=best>0?[pre,post]:[post,pre];how='声が切り替わった所の前後から設定しました'}}
+if(!chest){const lo=ms[Math.floor(ms.length*.25)],hi=ms[Math.floor(ms.length*.75)];chest=v.filter(f=>f.m<=lo);head=v.filter(f=>f.m>=hi);how='はっきりした切り替わりがなかったので、音域の下と上から設定しました'}
+const C=refOf(chest,'siren'),Hd=refOf(head,'siren');const dir=(Hd.h-C.h)/SC.h-(Hd.a-C.a)/SC.a;
+if(dir<1){msg('地声と裏声の違いが見つかりませんでした（設定は変えていません）。上の方で裏声にはっきり切り替えてもう一度やるか、個別に登録してください。',true);return}
+cal.chest=C;cal.head=Hd;saveCal();msg('自動設定しました。'+how+'。');renderCal()}
+function finishCal(type,frames){if(type==='siren'){autoCal(frames);return}if(frames.length<10){msg('声が検出できませんでした。もう一度、3秒ほど伸ばしてください。',true);renderCal();return}
+cal[type]=refOf(frames,'manual');saveCal();
+const r=ref();let d=0;for(const k in WT)d+=WT[k]*((r.head[k]-r.chest[k])/SC[k])**2;
+msg(type==='chest'?'地声を登録しました。':'裏声を登録しました。');if(cal.chest&&cal.head&&d<.5)msg('地声と裏声の差が小さいため、判定が不安定になります。違いをはっきり出して登録し直してください。',true);renderCal()}
+function startCal(type){if(live){const sec=type==='siren'?8:3;cap={type,until:ac.currentTime+sec,frames:[],live:true};msg(type==='siren'?'8秒で低い音→高い音→低い音とサイレンしてください…':(type==='chest'?'地声':'裏声')+'を3秒伸ばしてください…')}else{calType=type;$('calFile').click()}}
+$('calSiren').onclick=()=>startCal('siren');$('calChest').onclick=()=>startCal('chest');$('calHead').onclick=()=>startCal('head');
+$('calReset').onclick=()=>{cal={chest:null,head:null};saveCal();renderCal();msg('登録を消しました。目安値で判定します。')};
+$('calFile').onchange=async e=>{const file=e.target.files[0];e.target.value='';if(!file||!calType)return;
+try{const{frames}=await analyze(file);finishCal(calType,frames.filter(f=>f.f0))}catch(err){msg('このファイルは読み込めませんでした。',true)}};
+
+const st=o=>!o?'目安値':o.src==='siren'?'自動設定':'登録済み';
+function renderCal(){const r=ref(),fmt=(o,k,d)=>o&&isFinite(o[k])?o[k].toFixed(d):'—',pitch=o=>o&&o.f0?note(69+12*Math.log2(o.f0/440)):'—';
+const rows=[['H1–H2 (dB)','h',1],['スペクトル傾斜 (dB)','a',1],['周期性','c',2]];
+$('calTb').innerHTML=rows.map(([n,k,d])=>'<tr><td>'+n+'</td><td>'+fmt(r.chest,k,d)+'</td><td>'+fmt(r.head,k,d)+'</td><td>'+fmt(lastF,k,d)+'</td></tr>').join('')+
+'<tr><td>音の高さ</td><td>'+pitch(cal.chest)+'</td><td>'+pitch(cal.head)+'</td><td>'+pitch(lastF)+'</td></tr>'+
+'<tr><td>状態</td><td>'+st(cal.chest)+'</td><td>'+st(cal.head)+'</td><td></td></tr>'}
+renderCal();draw();
+}
+</script>
+</body>
+</html>
